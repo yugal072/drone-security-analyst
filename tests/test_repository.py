@@ -116,8 +116,10 @@ class RepositoryTests(unittest.TestCase):
             "mission_id": "MISSION-001",
             "event_type": "loitering",
             "severity": "medium",
+            "track_id": "person_01",
             "zone": "main_gate",
             "start_time": "2026-11-06T00:00:00+05:30",
+            "end_time": "2026-11-06T00:01:00+05:30",
             "triggered_at": "2026-11-06T00:01:00+05:30",
             "duration_seconds": 60,
             "evidence_frame_ids": ["FRAME-001", "FRAME-002", "FRAME-003"],
@@ -128,8 +130,44 @@ class RepositoryTests(unittest.TestCase):
         self.assertEqual(first_id, second_id)
         stored = get_alerts("MISSION-001", self.db_path)
         self.assertEqual(len(stored), 1)
+        self.assertEqual(stored[0]["track_id"], "person_01")
+        self.assertEqual(stored[0]["end_time"], "2026-11-06T00:01:00+05:30")
         self.assertEqual(stored[0]["evidence_frame_ids"], ["FRAME-001", "FRAME-002", "FRAME-003"])
         self.assertEqual(stored[0]["start_time"], "2026-11-06T00:00:00+05:30")
+
+    def test_two_different_people_generate_separate_alerts(self) -> None:
+        self._load_scenario()
+        alert1 = {
+            "mission_id": "MISSION-001",
+            "event_type": "loitering",
+            "severity": "medium",
+            "track_id": "person_01",
+            "zone": "main_gate",
+            "start_time": "2026-11-06T00:00:00+05:30",
+            "end_time": "2026-11-06T00:01:00+05:30",
+            "duration_seconds": 60,
+            "evidence_frame_ids": ["FRAME-001", "FRAME-002", "FRAME-003"],
+            "status": "open",
+        }
+        alert2 = {
+            "mission_id": "MISSION-001",
+            "event_type": "loitering",
+            "severity": "medium",
+            "track_id": "person_02",
+            "zone": "main_gate",
+            "start_time": "2026-11-06T00:00:00+05:30",
+            "end_time": "2026-11-06T00:01:00+05:30",
+            "duration_seconds": 60,
+            "evidence_frame_ids": ["FRAME-001", "FRAME-002", "FRAME-003"],
+            "status": "open",
+        }
+        id1 = insert_alert(alert1, self.db_path)
+        id2 = insert_alert(alert2, self.db_path)
+        self.assertNotEqual(id1, id2)
+        stored = get_alerts("MISSION-001", self.db_path)
+        self.assertEqual(len(stored), 2)
+        track_ids = {a["track_id"] for a in stored}
+        self.assertEqual(track_ids, {"person_01", "person_02"})
 
     def _load_scenario(self) -> None:
         mission = self.scenario

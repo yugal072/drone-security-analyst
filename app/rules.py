@@ -17,49 +17,105 @@ LOITERING_EVENT = "loitering"
 LOITERING_OBJECT_TYPE = "person"
 LOITERING_ACTIVITY = "standing"
 LOITERING_ZONE = "main_gate"
-LOITERING_MIN_SECONDS = 60
+LOITERING_MIN_SECONDS = 60.0
+MAX_OBSERVATION_GAP_SECONDS = 45.0
 VEHICLE_OBJECT_TYPE = "vehicle"
 ENTRY_ACTIVITY = "entering"
 
 
 def detect_loitering(mission_id: str, db_path: str | Path) -> list[dict[str, Any]]:
-    """Store one loitering alert for each person standing at the main gate for at least 60 seconds.
+    """Store one loitering alert for each qualifying standing episode reaching at least 60s.
 
-    Qualifying rows are activity=standing, object_type=person, and zone=main_gate.
-    Walking, other zones, and other object types are ignored. The duration is the
-    time from the first qualifying observation to the last for that track.
+    Qualifying observations must be object_type=person, activity=standing, and zone=main_gate.
+    An episode breaks when:
+      1. Activity changes (e.g. from standing to walking),
+      2. Zone changes, or
+      3. Time gap between consecutive qualifying observations exceeds 45 seconds.
+
+    An alert is generated only when the observed duration (last timestamp minus first)
+    in a continuous episode is at least 60 seconds.
+
+    Physical note: Discrete simulated or drone video frames (e.g. captured every 30s)
+    prove the person was observed standing at those sample times. They cannot prove
+    uninterrupted real-world stillness during the unobserved gaps between frames.
     """
-    grouped: dict[tuple[str, str, str], list[dict[str, Any]]] = {}
+    by_track: dict[str, list[dict[str, Any]]] = {}
     for row in list_observations(mission_id, db_path):
-        if not _is_qualifying_stand(row):
-            continue
-        key = (row["track_id"], row["object_type"], row["zone"])
-        grouped.setdefault(key, []).append(row)
+        by_track.setdefault(row["track_id"], []).append(row)
 
     alerts: list[dict[str, Any]] = []
-    for (track_id, _object_type, zone), rows in grouped.items():
-        ordered = sorted(rows, key=lambda row: (_parse_timestamp(row["timestamp"]), row["frame_id"]))
-        start = _parse_timestamp(ordered[0]["timestamp"])
-        end = _parse_timestamp(ordered[-1]["timestamp"])
-        duration_seconds = (end - start).total_seconds()
-        if duration_seconds < LOITERING_MIN_SECONDS:
-            continue
-        alert = {
-            "mission_id": mission_id,
-            "event_type": LOITERING_EVENT,
-            "severity": "medium",
-            "zone": zone,
-            "start_time": ordered[0]["timestamp"],
-            "end_time": ordered[-1]["timestamp"],
-            "triggered_at": ordered[-1]["timestamp"],
-            "duration_seconds": duration_seconds,
-            "evidence_frame_ids": [row["frame_id"] for row in ordered],
-            "status": "open",
-            "track_id": track_id,
-        }
-        insert_alert(alert, db_path)
-        alerts.append(alert)
+
+    for track_id, track_rows in by_track.items():
+        ordered = sorted(
+            track_rows,
+            key=lambda r: (_parse_timestamp(r["timestamp"]), r["frame_id"]),
+        )
+        current_episode: list[dict[str, Any]] = []
+
+        for row in ordered:
+            is_qualifying = (
+                row["object_type"] == LOITERING_OBJECT_TYPE
+                and row["activity"] == LOITERING_ACTIVITY
+                and row["zone"] == LOITERING_ZONE
+            )
+
+            if is_qualifying:
+                if not current_episode:
+                    current_episode.append(row)
+                else:
+                    prev_row = current_episode[-1]
+                    gap = (
+                        _parse_timestamp(row["timestamp"])
+                        - _parse_timestamp(prev_row["timestamp"])
+                    ).total_seconds()
+                    if gap <= MAX_OBSERVATION_GAP_SECONDS and row["zone"] == current_episode[0]["zone"]:
+                        current_episode.append(row)
+                    else:
+                        _maybe_record_alert(current_episode, alerts, mission_id, track_id, db_path)
+                        current_episode = [row]
+            else:
+                if current_episode:
+                    _maybe_record_alert(current_episode, alerts, mission_id, track_id, db_path)
+                    current_episode = []
+
+        if current_episode:
+            _maybe_record_alert(current_episode, alerts, mission_id, track_id, db_path)
+
     return alerts
+
+
+def _maybe_record_alert(
+    episode: list[dict[str, Any]],
+    alerts: list[dict[str, Any]],
+    mission_id: str,
+    track_id: str,
+    db_path: str | Path,
+) -> None:
+    if len(episode) < 2:
+        return
+    start_dt = _parse_timestamp(episode[0]["timestamp"])
+    end_dt = _parse_timestamp(episode[-1]["timestamp"])
+    duration_seconds = (end_dt - start_dt).total_seconds()
+    if duration_seconds < LOITERING_MIN_SECONDS:
+        return
+
+    zone = episode[0]["zone"]
+    alert = {
+        "mission_id": mission_id,
+        "event_type": LOITERING_EVENT,
+        "severity": "medium",
+        "track_id": track_id,
+        "zone": zone,
+        "start_time": episode[0]["timestamp"],
+        "end_time": episode[-1]["timestamp"],
+        "triggered_at": episode[-1]["timestamp"],
+        "resolved_at": episode[-1]["timestamp"],
+        "duration_seconds": duration_seconds,
+        "evidence_frame_ids": [row["frame_id"] for row in episode],
+        "status": "open",
+    }
+    insert_alert(alert, db_path)
+    alerts.append(alert)
 
 
 def count_vehicle_entries(

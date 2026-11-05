@@ -180,23 +180,35 @@ def insert_observation(
 
 
 def insert_alert(alert: dict[str, Any], db_path: str | Path | None = None) -> str:
-    """Insert one alert. The same mission, event, zone, and start time is a no-op."""
+    """Insert one alert. The same mission, event, track_id, zone, and start time is a no-op."""
     mission_id = _required_text(alert, "mission_id")
     event_type = _required_text(alert, "event_type")
+    track_id = _optional_text(alert.get("track_id"))
     zone = _required_text(alert, "zone")
     start_time = _aware_timestamp(alert.get("start_time"), "start_time")
-    alert_id = _optional_text(alert.get("alert_id")) or "|".join(
-        (mission_id, event_type, zone, start_time)
-    )
+    end_time_raw = alert.get("end_time") or alert.get("resolved_at")
+    end_time = _optional_timestamp(end_time_raw, "end_time") if end_time_raw else None
+    triggered_at_raw = alert.get("triggered_at") or end_time_raw or start_time
+    triggered_at = _optional_timestamp(triggered_at_raw, "triggered_at")
+    resolved_at = end_time
+
+    id_parts = [mission_id, event_type]
+    if track_id:
+        id_parts.append(track_id)
+    id_parts.extend([zone, start_time])
+    alert_id = _optional_text(alert.get("alert_id")) or "|".join(id_parts)
+
     payload = {
         "alert_id": alert_id,
         "mission_id": mission_id,
         "event_type": event_type,
         "severity": _required_text(alert, "severity"),
+        "track_id": track_id,
         "zone": zone,
         "start_time": start_time,
-        "triggered_at": _optional_timestamp(alert.get("triggered_at"), "triggered_at"),
-        "resolved_at": _optional_timestamp(alert.get("resolved_at"), "resolved_at"),
+        "end_time": end_time,
+        "triggered_at": triggered_at,
+        "resolved_at": resolved_at,
         "duration_seconds": _optional_number(alert.get("duration_seconds"), "duration_seconds"),
         "evidence_frame_ids": _evidence_json(alert.get("evidence_frame_ids")),
         "status": _required_text(alert, "status"),
@@ -205,13 +217,13 @@ def insert_alert(alert: dict[str, Any], db_path: str | Path | None = None) -> st
     with connection_scope(_path(db_path)) as connection:
         existing = connection.execute(
             """
-            SELECT alert_id, mission_id, event_type, severity, zone, start_time,
-                   triggered_at, resolved_at, duration_seconds, evidence_frame_ids, status
+            SELECT alert_id, mission_id, event_type, severity, track_id, zone, start_time,
+                   end_time, triggered_at, resolved_at, duration_seconds, evidence_frame_ids, status
             FROM alerts
             WHERE alert_id = ?
-               OR (mission_id = ? AND event_type = ? AND zone = ? AND start_time = ?)
+               OR (mission_id = ? AND event_type = ? AND track_id IS ? AND zone = ? AND start_time = ?)
             """,
-            (alert_id, mission_id, event_type, zone, start_time),
+            (alert_id, mission_id, event_type, track_id, zone, start_time),
         ).fetchone()
         if existing is not None:
             comparable = dict(payload)
@@ -225,18 +237,20 @@ def insert_alert(alert: dict[str, Any], db_path: str | Path | None = None) -> st
             connection.execute(
                 """
                 INSERT INTO alerts (
-                    alert_id, mission_id, event_type, severity, zone, start_time,
-                    triggered_at, resolved_at, duration_seconds, evidence_frame_ids,
+                    alert_id, mission_id, event_type, severity, track_id, zone, start_time,
+                    end_time, triggered_at, resolved_at, duration_seconds, evidence_frame_ids,
                     status, created_at
-                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+                ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
                 """,
                 (
                     payload["alert_id"],
                     payload["mission_id"],
                     payload["event_type"],
                     payload["severity"],
+                    payload["track_id"],
                     payload["zone"],
                     payload["start_time"],
+                    payload["end_time"],
                     payload["triggered_at"],
                     payload["resolved_at"],
                     payload["duration_seconds"],

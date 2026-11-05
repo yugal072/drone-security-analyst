@@ -63,6 +63,107 @@ class PipelineTests(unittest.TestCase):
 
         self.assertEqual(detect_loitering("MISSION-001", self.db_path), [])
 
+    def test_broken_loitering_episodes_do_not_alert(self) -> None:
+        from app.rules import detect_loitering
+
+        # Case 1: Gap between standing observations exceeds 45s (e.g. 60s gap)
+        scenario_gap = _scenario(
+            [
+                _frame("FRAME-G1", "2026-11-06T10:00:00+05:30", "main_gate", "person_gap", "person", "standing"),
+                _frame("FRAME-G2", "2026-11-06T10:01:00+05:30", "main_gate", "person_gap", "person", "standing"),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db = Path(temp_dir) / "gap.db"
+            ingest_mission(scenario_gap, db)
+            self.assertEqual(detect_loitering("MISSION-001", db), [])
+
+        # Case 2: Episode interrupted by walking
+        scenario_walk = _scenario(
+            [
+                _frame("FRAME-W1", "2026-11-06T10:00:00+05:30", "main_gate", "person_walk", "person", "standing"),
+                _frame("FRAME-W2", "2026-11-06T10:00:30+05:30", "main_gate", "person_walk", "person", "walking"),
+                _frame("FRAME-W3", "2026-11-06T10:01:00+05:30", "main_gate", "person_walk", "person", "standing"),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db = Path(temp_dir) / "walk.db"
+            ingest_mission(scenario_walk, db)
+            self.assertEqual(detect_loitering("MISSION-001", db), [])
+
+        # Case 3: Episode interrupted by zone change
+        scenario_zone = _scenario(
+            [
+                _frame("FRAME-Z1", "2026-11-06T10:00:00+05:30", "main_gate", "person_zone", "person", "standing"),
+                _frame("FRAME-Z2", "2026-11-06T10:00:30+05:30", "warehouse", "person_zone", "person", "standing"),
+                _frame("FRAME-Z3", "2026-11-06T10:01:00+05:30", "main_gate", "person_zone", "person", "standing"),
+            ]
+        )
+        with tempfile.TemporaryDirectory() as temp_dir:
+            db = Path(temp_dir) / "zone.db"
+            ingest_mission(scenario_zone, db)
+            self.assertEqual(detect_loitering("MISSION-001", db), [])
+
+    def test_two_different_people_generate_separate_pipeline_alerts(self) -> None:
+        from app.rules import detect_loitering
+
+        scenario = _scenario(
+            [
+                {
+                    "frame_id": "FRAME-M1",
+                    "mission_id": "MISSION-001",
+                    "drone_id": "DRONE-01",
+                    "timestamp": "2026-11-06T00:00:00+05:30",
+                    "latitude": 18.52,
+                    "longitude": 73.85,
+                    "altitude_m": 30.0,
+                    "zone": "main_gate",
+                    "description": "Two people standing.",
+                    "observations": [
+                        {"object_type": "person", "track_id": "person_01", "color": None, "activity": "standing", "confidence": 1.0},
+                        {"object_type": "person", "track_id": "person_02", "color": None, "activity": "standing", "confidence": 1.0},
+                    ],
+                },
+                {
+                    "frame_id": "FRAME-M2",
+                    "mission_id": "MISSION-001",
+                    "drone_id": "DRONE-01",
+                    "timestamp": "2026-11-06T00:00:30+05:30",
+                    "latitude": 18.52,
+                    "longitude": 73.85,
+                    "altitude_m": 30.0,
+                    "zone": "main_gate",
+                    "description": "Two people still standing.",
+                    "observations": [
+                        {"object_type": "person", "track_id": "person_01", "color": None, "activity": "standing", "confidence": 1.0},
+                        {"object_type": "person", "track_id": "person_02", "color": None, "activity": "standing", "confidence": 1.0},
+                    ],
+                },
+                {
+                    "frame_id": "FRAME-M3",
+                    "mission_id": "MISSION-001",
+                    "drone_id": "DRONE-01",
+                    "timestamp": "2026-11-06T00:01:00+05:30",
+                    "latitude": 18.52,
+                    "longitude": 73.85,
+                    "altitude_m": 30.0,
+                    "zone": "main_gate",
+                    "description": "Two people reached 60 seconds.",
+                    "observations": [
+                        {"object_type": "person", "track_id": "person_01", "color": None, "activity": "standing", "confidence": 1.0},
+                        {"object_type": "person", "track_id": "person_02", "color": None, "activity": "standing", "confidence": 1.0},
+                    ],
+                },
+            ]
+        )
+        ingest_mission(scenario, self.db_path)
+        alerts = detect_loitering("MISSION-001", self.db_path)
+        self.assertEqual(len(alerts), 2)
+        stored = get_alerts("MISSION-001", self.db_path)
+        self.assertEqual(len(stored), 2)
+        stored_tracks = {a["track_id"] for a in stored}
+        self.assertEqual(stored_tracks, {"person_01", "person_02"})
+
     def test_malformed_scenario_is_rejected_before_writing(self) -> None:
         scenario = _scenario(
             [_frame("FRAME-A", "2026-11-06T00:00:00+05:30", "main_gate", "person_01", "person", "standing")]

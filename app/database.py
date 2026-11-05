@@ -58,15 +58,17 @@ CREATE TABLE IF NOT EXISTS alerts (
     mission_id TEXT NOT NULL REFERENCES missions(mission_id),
     event_type TEXT NOT NULL,
     severity TEXT NOT NULL,
+    track_id TEXT NULL,
     zone TEXT NOT NULL,
     start_time TEXT NOT NULL,
-    triggered_at TEXT,
+    end_time TEXT NULL,
+    triggered_at TEXT NULL,
     resolved_at TEXT NULL,
     duration_seconds REAL,
     evidence_frame_ids TEXT NOT NULL,
     status TEXT NOT NULL,
     created_at TEXT NOT NULL,
-    UNIQUE (mission_id, event_type, zone, start_time)
+    UNIQUE (mission_id, event_type, track_id, zone, start_time)
 );
 
 CREATE INDEX IF NOT EXISTS idx_frames_mission_timestamp
@@ -79,6 +81,8 @@ CREATE INDEX IF NOT EXISTS idx_observations_frame
     ON observations (frame_id);
 CREATE INDEX IF NOT EXISTS idx_alerts_mission_event
     ON alerts (mission_id, event_type);
+CREATE INDEX IF NOT EXISTS idx_alerts_track
+    ON alerts (track_id);
 """
 
 
@@ -113,10 +117,71 @@ def connection_scope(db_path: str | Path = DEFAULT_DB_PATH) -> Iterator[sqlite3.
         connection.close()
 
 
+def migrate_database_if_needed(connection: sqlite3.Connection) -> None:
+    """Safely migrate the alerts schema if track_id or end_time is missing.
+
+    SQLite's CREATE TABLE IF NOT EXISTS does not add missing columns to an
+    existing table. This migration copies existing rows into a new table
+    with track_id, end_time, and the updated unique constraint.
+    """
+    table_info = connection.execute("PRAGMA table_info(alerts)").fetchall()
+    if not table_info:
+        return  # alerts table does not exist yet; SCHEMA creation will handle it.
+
+    column_names = {row[1] for row in table_info}
+    if "track_id" not in column_names or "end_time" not in column_names:
+        logger.info("Migrating alerts table to add track_id and end_time...")
+        connection.execute("PRAGMA foreign_keys = OFF")
+        connection.execute(
+            """
+            CREATE TABLE IF NOT EXISTS alerts_migrated (
+                alert_id TEXT PRIMARY KEY,
+                mission_id TEXT NOT NULL REFERENCES missions(mission_id),
+                event_type TEXT NOT NULL,
+                severity TEXT NOT NULL,
+                track_id TEXT NULL,
+                zone TEXT NOT NULL,
+                start_time TEXT NOT NULL,
+                end_time TEXT NULL,
+                triggered_at TEXT NULL,
+                resolved_at TEXT NULL,
+                duration_seconds REAL,
+                evidence_frame_ids TEXT NOT NULL,
+                status TEXT NOT NULL,
+                created_at TEXT NOT NULL,
+                UNIQUE (mission_id, event_type, track_id, zone, start_time)
+            )
+            """
+        )
+        has_resolved = "resolved_at" in column_names
+        has_triggered = "triggered_at" in column_names
+        resolved_col = "resolved_at" if has_resolved else "NULL"
+        triggered_col = "triggered_at" if has_triggered else "NULL"
+
+        connection.execute(
+            f"""
+            INSERT OR IGNORE INTO alerts_migrated (
+                alert_id, mission_id, event_type, severity, track_id, zone,
+                start_time, end_time, triggered_at, resolved_at, duration_seconds,
+                evidence_frame_ids, status, created_at
+            )
+            SELECT
+                alert_id, mission_id, event_type, severity, NULL, zone,
+                start_time, {resolved_col}, {triggered_col}, {resolved_col},
+                duration_seconds, evidence_frame_ids, status, created_at
+            FROM alerts
+            """
+        )
+        connection.execute("DROP TABLE alerts")
+        connection.execute("ALTER TABLE alerts_migrated RENAME TO alerts")
+        connection.execute("PRAGMA foreign_keys = ON")
+
+
 def initialize_database(db_path: str | Path = DEFAULT_DB_PATH) -> Path:
     """Create the database file, tables, and indexes if they are missing."""
     path = Path(db_path)
     with connection_scope(path) as connection:
+        migrate_database_if_needed(connection)
         connection.executescript(SCHEMA)
     logger.info("Initialized database at %s", path)
     return path
