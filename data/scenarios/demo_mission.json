@@ -1,0 +1,234 @@
+{
+  "mission_id": "MISSION-001",
+  "drone_id": "DRONE-01",
+  "mission_date": "2026-11-06",
+  "timezone": "Asia/Kolkata",
+  "source": "simulated_ground_truth",
+  "note": "Simulated text frames and supplied track IDs. Not a VLM result and not a live drone feed.",
+  "frames": [
+    {
+      "frame_id": "FRAME-001",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T00:00:00+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: a person is standing near the main gate.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_01",
+          "color": null,
+          "activity": "standing",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-002",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T00:00:30+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same supplied track is still standing near the main gate.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_01",
+          "color": null,
+          "activity": "standing",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-003",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T00:01:00+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same supplied track is still standing near the main gate.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_01",
+          "color": null,
+          "activity": "standing",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-004",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T00:01:30+05:30",
+      "latitude": 18.52029,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same supplied track is walking away from the main gate.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_01",
+          "color": null,
+          "activity": "walking",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-005",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T12:00:00+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: a blue vehicle is entering at the main gate.",
+      "observations": [
+        {
+          "object_type": "vehicle",
+          "track_id": "vehicle_01",
+          "color": "blue",
+          "activity": "entering",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-006",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T12:00:30+05:30",
+      "latitude": 18.52056,
+      "longitude": 73.85686,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same blue vehicle is inside, just past the main gate.",
+      "observations": [
+        {
+          "object_type": "vehicle",
+          "track_id": "vehicle_01",
+          "color": "blue",
+          "activity": "inside",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-007",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T12:02:00+05:30",
+      "latitude": 18.52045,
+      "longitude": 73.85675,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same blue vehicle is exiting through the main gate.",
+      "observations": [
+        {
+          "object_type": "vehicle",
+          "track_id": "vehicle_01",
+          "color": "blue",
+          "activity": "exiting",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-008",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T12:05:00+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the main gate is empty between the vehicle's exit and its later return.",
+      "observations": []
+    },
+    {
+      "frame_id": "FRAME-009",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T12:15:00+05:30",
+      "latitude": 18.52043,
+      "longitude": 73.85674,
+      "altitude_m": 30.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: the same blue vehicle is entering at the main gate again.",
+      "observations": [
+        {
+          "object_type": "vehicle",
+          "track_id": "vehicle_01",
+          "color": "blue",
+          "activity": "entering",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-010",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T14:00:00+05:30",
+      "latitude": 18.5211,
+      "longitude": 73.8574,
+      "altitude_m": 25.0,
+      "zone": "warehouse",
+      "description": "Simulated frame: a person is walking through the unrestricted warehouse zone.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_02",
+          "color": null,
+          "activity": "walking",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-011",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T14:00:10+05:30",
+      "latitude": 18.52118,
+      "longitude": 73.85747,
+      "altitude_m": 25.0,
+      "zone": "warehouse",
+      "description": "Simulated frame: the same supplied track is still walking through the unrestricted warehouse zone.",
+      "observations": [
+        {
+          "object_type": "person",
+          "track_id": "person_02",
+          "color": null,
+          "activity": "walking",
+          "confidence": 1.0
+        }
+      ]
+    },
+    {
+      "frame_id": "FRAME-012",
+      "mission_id": "MISSION-001",
+      "drone_id": "DRONE-01",
+      "timestamp": "2026-11-06T18:00:00+05:30",
+      "latitude": 18.5208,
+      "longitude": 73.8569,
+      "altitude_m": 40.0,
+      "zone": "main_gate",
+      "description": "Simulated frame: empty scene, no objects present.",
+      "observations": []
+    }
+  ]
+}
