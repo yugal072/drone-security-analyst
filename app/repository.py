@@ -434,6 +434,260 @@ def get_database_summary(db_path: str | Path | None = None) -> dict[str, Any]:
     }
 
 
+def insert_vlm_analysis(
+    analysis: dict[str, Any],
+    detections: list[dict[str, Any]] | None = None,
+    db_path: str | Path | None = None,
+    replace: bool = False,
+) -> str:
+    """Store a VLM frame analysis and its detections atomically.
+
+    If replace=True and an analysis with the same (image_hash, model_name, prompt_version)
+    exists, the previous analysis and its detections are replaced atomically.
+    """
+    image_name = _required_text(analysis, "image_name")
+    image_path = _required_text(analysis, "image_path")
+    image_hash = _required_text(analysis, "image_hash")
+    status = _required_text(analysis, "status")
+    caption = analysis.get("caption") or ""
+    if status == "success" and not caption.strip():
+        raise ValueError("caption must be a non-empty string for successful analyses")
+    model_name = _required_text(analysis, "model_name")
+    prompt_version = _required_text(analysis, "prompt_version")
+    analysis_id = (
+        _optional_text(analysis.get("analysis_id"))
+        or f"VLM-{image_hash[:12]}-{model_name}-{prompt_version}"
+    )
+
+    payload = {
+        "analysis_id": analysis_id,
+        "image_name": image_name,
+        "image_path": image_path,
+        "image_hash": image_hash,
+        "caption": caption,
+        "model_name": model_name,
+        "prompt_version": prompt_version,
+        "latency_ms": _optional_number(analysis.get("latency_ms"), "latency_ms"),
+        "mission_id": _optional_text(analysis.get("mission_id")),
+        "frame_id": _optional_text(analysis.get("frame_id")),
+        "captured_at": _optional_timestamp(analysis.get("captured_at"), "captured_at"),
+        "zone": _optional_text(analysis.get("zone")),
+        "latitude": _optional_number(analysis.get("latitude"), "latitude"),
+        "longitude": _optional_number(analysis.get("longitude"), "longitude"),
+        "altitude_m": _optional_number(analysis.get("altitude_m"), "altitude_m"),
+        "processed_at": _created_at(analysis.get("processed_at")),
+        "status": status,
+        "error_message": _optional_text(analysis.get("error_message")),
+    }
+
+    with connection_scope(_path(db_path)) as connection:
+        existing = connection.execute(
+            """
+            SELECT analysis_id, status FROM vlm_frame_analyses
+            WHERE image_hash = ? AND model_name = ? AND prompt_version = ?
+            """,
+            (image_hash, model_name, prompt_version),
+        ).fetchone()
+
+        if existing is not None:
+            if replace or existing["status"] != "success":
+                connection.execute(
+                    "DELETE FROM vlm_detections WHERE analysis_id = ?",
+                    (existing["analysis_id"],),
+                )
+                connection.execute(
+                    "DELETE FROM vlm_frame_analyses WHERE analysis_id = ?",
+                    (existing["analysis_id"],),
+                )
+            else:
+                return str(existing["analysis_id"])
+
+        connection.execute(
+            """
+            INSERT INTO vlm_frame_analyses (
+                analysis_id, image_name, image_path, image_hash, caption,
+                model_name, prompt_version, latency_ms, mission_id, frame_id,
+                captured_at, zone, latitude, longitude, altitude_m,
+                processed_at, status, error_message
+            ) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+            """,
+            (
+                payload["analysis_id"],
+                payload["image_name"],
+                payload["image_path"],
+                payload["image_hash"],
+                payload["caption"],
+                payload["model_name"],
+                payload["prompt_version"],
+                payload["latency_ms"],
+                payload["mission_id"],
+                payload["frame_id"],
+                payload["captured_at"],
+                payload["zone"],
+                payload["latitude"],
+                payload["longitude"],
+                payload["altitude_m"],
+                payload["processed_at"],
+                payload["status"],
+                payload["error_message"],
+            ),
+        )
+
+        if detections and status == "success":
+            for index, det in enumerate(detections, start=1):
+                # Always use a globally-unique DB row ID: analysis_id + frame-scoped index.
+                # The detection_id field on the Detection schema is a frame-scoped label
+                # (det_1, det_2, ...) intentionally not unique across analyses. Storing it
+                # directly as the PRIMARY KEY would cause UNIQUE constraint violations on
+                # --force reprocessing or when two analyses share the same scoped IDs.
+                det_id = f"{analysis_id}:det_{index}"
+                connection.execute(
+                    """
+                    INSERT INTO vlm_detections (
+                        detection_id, analysis_id, object_type, color, activity,
+                        confidence, visual_evidence, created_at
+                    ) VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                    """,
+                    (
+                        det_id,
+                        analysis_id,
+                        _required_text(det, "object_type"),
+                        _optional_text(det.get("color")),
+                        _required_text(det, "activity"),
+                        _confidence(det.get("confidence", 1.0)),
+                        _required_text(det, "visual_evidence"),
+                        _created_at(det.get("created_at")),
+                    ),
+                )
+
+    return analysis_id
+
+
+def get_vlm_analysis_by_hash(
+    image_hash: str,
+    model_name: str,
+    prompt_version: str,
+    db_path: str | Path | None = None,
+) -> dict[str, Any] | None:
+    """Retrieve a stored VLM analysis by its unique cache key."""
+    with connection_scope(_path(db_path)) as connection:
+        row = connection.execute(
+            """
+            SELECT * FROM vlm_frame_analyses
+            WHERE image_hash = ? AND model_name = ? AND prompt_version = ?
+            """,
+            (image_hash, model_name, prompt_version),
+        ).fetchone()
+    if row is None:
+        return None
+    return _row_dict(row)
+
+
+def get_vlm_detections(
+    analysis_id: str,
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Return all detections associated with an analysis, sorted by detection_id."""
+    with connection_scope(_path(db_path)) as connection:
+        rows = connection.execute(
+            """
+            SELECT * FROM vlm_detections
+            WHERE analysis_id = ?
+            ORDER BY detection_id
+            """,
+            (analysis_id,),
+        ).fetchall()
+    return [_row_dict(r) for r in rows]
+
+
+def search_vlm_detections(
+    object_type: str | None = None,
+    color: str | None = None,
+    activity: str | None = None,
+    zone: str | None = None,
+    mission_id: str | None = None,
+    min_confidence: float | None = None,
+    db_path: str | Path | None = None,
+) -> list[dict[str, Any]]:
+    """Search VLM detections joined with frame analysis metadata."""
+    clauses: list[str] = ["a.status = 'success'"]
+    params: list[Any] = []
+
+    if object_type is not None:
+        clauses.append("d.object_type = ?")
+        params.append(object_type)
+    if color is not None:
+        clauses.append("d.color = ?")
+        params.append(color)
+    if activity is not None:
+        clauses.append("d.activity = ?")
+        params.append(activity)
+    if zone is not None:
+        clauses.append("a.zone = ?")
+        params.append(zone)
+    if mission_id is not None:
+        clauses.append("a.mission_id = ?")
+        params.append(mission_id)
+    if min_confidence is not None:
+        clauses.append("d.confidence >= ?")
+        params.append(float(min_confidence))
+
+    sql = """
+        SELECT
+            d.detection_id,
+            d.analysis_id,
+            d.object_type,
+            d.color,
+            d.activity,
+            d.confidence,
+            d.visual_evidence,
+            a.image_name,
+            a.image_path,
+            a.caption,
+            a.model_name,
+            a.prompt_version,
+            a.frame_id,
+            a.zone,
+            a.mission_id,
+            a.captured_at,
+            a.processed_at
+        FROM vlm_detections AS d
+        INNER JOIN vlm_frame_analyses AS a ON d.analysis_id = a.analysis_id
+    """
+    if clauses:
+        sql += " WHERE " + " AND ".join(clauses)
+    sql += " ORDER BY a.processed_at, d.detection_id"
+
+    with connection_scope(_path(db_path)) as connection:
+        rows = connection.execute(sql, params).fetchall()
+    return [_row_dict(r) for r in rows]
+
+
+def get_vlm_summary(db_path: str | Path | None = None) -> dict[str, Any]:
+    """Return summary statistics for VLM analyses and detections."""
+    path = _path(db_path)
+    with connection_scope(path) as connection:
+        total_analyses = connection.execute("SELECT COUNT(*) FROM vlm_frame_analyses").fetchone()[0]
+        successful_analyses = connection.execute(
+            "SELECT COUNT(*) FROM vlm_frame_analyses WHERE status = 'success'"
+        ).fetchone()[0]
+        failed_analyses = connection.execute(
+            "SELECT COUNT(*) FROM vlm_frame_analyses WHERE status != 'success'"
+        ).fetchone()[0]
+        total_detections = connection.execute("SELECT COUNT(*) FROM vlm_detections").fetchone()[0]
+        unique_images = connection.execute(
+            "SELECT COUNT(DISTINCT image_hash) FROM vlm_frame_analyses"
+        ).fetchone()[0]
+
+    return {
+        "total_analyses": total_analyses,
+        "successful_analyses": successful_analyses,
+        "failed_analyses": failed_analyses,
+        "total_detections": total_detections,
+        "unique_images": unique_images,
+    }
+
+
 def _path(db_path: str | Path | None) -> Path:
     if db_path is None:
         return DEFAULT_DB_PATH

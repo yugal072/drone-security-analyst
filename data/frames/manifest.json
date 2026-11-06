@@ -1,0 +1,85 @@
+{
+  "version": "1.0.0",
+  "description": "Image manifest for drone security frame samples.",
+  "images": [
+    {
+      "image_id": "IMG-001",
+      "image_name": "car_entering_gate.png",
+      "relative_path": "data/frames/car_entering_gate.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Perimeter entrance still capture."
+    },
+    {
+      "image_id": "IMG-002",
+      "image_name": "car_near_gate.png",
+      "relative_path": "data/frames/car_near_gate.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Perimeter entrance still capture."
+    },
+    {
+      "image_id": "IMG-003",
+      "image_name": "man_3.png",
+      "relative_path": "data/frames/man_3.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Perimeter surveillance frame."
+    },
+    {
+      "image_id": "IMG-004",
+      "image_name": "man_near_gate.png",
+      "relative_path": "data/frames/man_near_gate.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Main gate surveillance frame."
+    },
+    {
+      "image_id": "IMG-005",
+      "image_name": "man_photo_2.png",
+      "relative_path": "data/frames/man_photo_2.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Perimeter surveillance frame."
+    },
+    {
+      "image_id": "IMG-006",
+      "image_name": "men_near_warehouse.png",
+      "relative_path": "data/frames/men_near_warehouse.png",
+      "mission_id": null,
+      "frame_id": null,
+      "captured_at": null,
+      "zone": null,
+      "latitude": null,
+      "longitude": null,
+      "altitude_m": null,
+      "note": "Warehouse facility surveillance frame."
+    }
+  ]
+}
+

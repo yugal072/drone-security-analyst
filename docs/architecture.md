@@ -96,16 +96,35 @@ Solid arrows are the current prototype’s path. Dotted arrows are replacements 
 | Simulated data source | Current prototype | Text frames and supplied track IDs |
 | Ingestion and validation | Current prototype | Reject bad records; idempotent writes |
 | Telemetry synchronization | Current prototype | Pair frame time with drone telemetry |
-| Vision / perception interface | Current prototype uses the simulator only | VLM adapter is a later implementation of the same contract |
+| Vision / perception interface | Current prototype | Simulator + Gemini Vision analyzer (`app/perception/`) |
+| Dedicated VLM storage | Current prototype | `vlm_frame_analyses` and `vlm_detections` tables in SQLite |
+| VLM Frame Ingestion | Current prototype | Image manifest, SHA-256 caching, single-image CLI |
 | Context management | Current prototype | State keyed by `track_id` |
-| Deterministic security rules | Current prototype | No learned or model-based decisions |
-| SQLite storage | Current prototype | Frames, observations, context, alerts, indexes |
-| Alerts | Current prototype | Stored output of rules |
+| Deterministic security rules | Current prototype | Loitering continuity (45s gap) & vehicle entry counting |
+| SQLite storage | Current prototype | Frames, observations, context, alerts, VLM tables, indexes |
+| Alerts | Current prototype | Stored output of rules with `track_id` preservation |
 | Live drone connectivity | Planned next | Not a data source in this version |
-| VLM | Planned next | Must emit the same observation structure |
 | LangGraph analyst agent | Planned next | Question answering over stored history |
 
-## 4. Design constraints
+## 4. VLM Perception and Storage Architecture
+
+To preserve the 12-frame ground-truth simulation without data pollution, real image perception uses dedicated tables and explicit provenance:
+
+1. **Image Manifest (`data/frames/manifest.json`):**
+   - Catalogues local frame images.
+   - Retains strict integrity: missing metadata (GPS, capture time, zone) remains `null` rather than fabricated.
+   - Prevents path traversal vulnerabilities.
+
+2. **Dedicated Storage Tables:**
+   - `vlm_frame_analyses`: Stores visual captions, model identifier, prompt version, execution latency, and file hash. Keyed by `UNIQUE(image_hash, model_name, prompt_version)` for zero-cost idempotent caching.
+   - `vlm_detections`: Stores image-scoped detections (`det_1`, `det_2`, ...) with category, color, posture/activity, confidence, and grounded visual evidence. Does NOT assign persistent track IDs.
+
+3. **Ground-Truth vs Model Isolation:**
+   - Ground truth resides in `missions`, `frames`, `observations`, and `alerts`.
+   - VLM model predictions reside in `vlm_frame_analyses` and `vlm_detections`.
+   - Downstream tracking agents can link un-tracked VLM detections across frames into continuous tracks without corrupting the benchmark test answer key.
+
+## 5. Design constraints
 
 - Python 3.11 or a compatible Python 3. Current prototype libraries: `sqlite3`, `json`, `datetime`, `pathlib`, `argparse`, `dataclasses`, `unittest`.
 - No API keys in source code. This version does not call a paid model API.

@@ -83,6 +83,50 @@ CREATE INDEX IF NOT EXISTS idx_alerts_mission_event
     ON alerts (mission_id, event_type);
 CREATE INDEX IF NOT EXISTS idx_alerts_track
     ON alerts (track_id);
+
+CREATE TABLE IF NOT EXISTS vlm_frame_analyses (
+    analysis_id TEXT PRIMARY KEY,
+    image_name TEXT NOT NULL,
+    image_path TEXT NOT NULL,
+    image_hash TEXT NOT NULL,
+    caption TEXT NOT NULL,
+    model_name TEXT NOT NULL,
+    prompt_version TEXT NOT NULL,
+    latency_ms REAL,
+    mission_id TEXT NULL,
+    frame_id TEXT NULL,
+    captured_at TEXT NULL,
+    zone TEXT NULL,
+    latitude REAL NULL,
+    longitude REAL NULL,
+    altitude_m REAL NULL,
+    processed_at TEXT NOT NULL,
+    status TEXT NOT NULL,
+    error_message TEXT NULL,
+    UNIQUE (image_hash, model_name, prompt_version)
+);
+
+CREATE TABLE IF NOT EXISTS vlm_detections (
+    detection_id TEXT PRIMARY KEY,
+    analysis_id TEXT NOT NULL REFERENCES vlm_frame_analyses(analysis_id),
+    object_type TEXT NOT NULL,
+    color TEXT NULL,
+    activity TEXT NOT NULL,
+    confidence REAL NOT NULL CHECK (confidence >= 0 AND confidence <= 1),
+    visual_evidence TEXT NOT NULL,
+    created_at TEXT NOT NULL
+);
+
+CREATE INDEX IF NOT EXISTS idx_vlm_analyses_hash
+    ON vlm_frame_analyses (image_hash, model_name);
+CREATE INDEX IF NOT EXISTS idx_vlm_analyses_captured
+    ON vlm_frame_analyses (captured_at);
+CREATE INDEX IF NOT EXISTS idx_vlm_analyses_zone
+    ON vlm_frame_analyses (zone);
+CREATE INDEX IF NOT EXISTS idx_vlm_detections_object
+    ON vlm_detections (object_type);
+CREATE INDEX IF NOT EXISTS idx_vlm_detections_analysis
+    ON vlm_detections (analysis_id);
 """
 
 
