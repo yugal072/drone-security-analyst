@@ -1,7 +1,7 @@
 # Drone Security Analyst Agent — Project Handoff
 
-> **Last verified:** 2026-11-06T09:55+05:30
-> **All 37 tests pass.** Ground-truth pipeline, VLM ingestion, vision schema, CLI, and caching tests confirmed.
+> **Last verified:** 2026-11-06T10:15+05:30
+> **All 48 tests pass.** Ground-truth pipeline, Context Management, VLM ingestion, vision schema, CLI, and caching tests confirmed.
 
 ---
 
@@ -32,8 +32,9 @@ This is a technical hiring assignment for the **Agentic AI Engineer** role at Fl
 | VLM image analysis | ✅ Implemented (Gemini Vision) |
 | SQLite database with indexing | ✅ Implemented |
 | Security event detection | ✅ Loitering + vehicle entry counting |
-| Agent interface (LangGraph) | ❌ Not yet implemented |
-| Unit and integration tests | ✅ 37 tests passing |
+| Context Management Module | ✅ Implemented and tested (`app/context/`) |
+| Agent interface (LangGraph) | ❌ Planned next task |
+| Unit and integration tests | ✅ 48 tests passing |
 | README | ✅ Written |
 | Architecture documentation | ✅ Written |
 | PDF report | ❌ Not yet created |
@@ -104,6 +105,11 @@ drone-security-analyst/
 │   ├── rules.py                  # Deterministic security rules (loitering, vehicle entries)
 │   ├── main.py                   # CLI entry point for simulated pipeline
 │   │
+│   ├── context/
+│   │   ├── __init__.py           # Context package re-exports
+│   │   ├── models.py             # TrackContext, ObservationEpisode, MissionContext models
+│   │   └── manager.py            # ContextManager: chronological streaming & SQLite rebuild
+│   │
 │   └── perception/
 │       ├── __init__.py            # Package re-exports
 │       ├── schemas.py             # Pydantic models: Detection, RawFrameAnalysis, FrameAnalysis
@@ -134,10 +140,12 @@ drone-security-analyst/
 │
 ├── scripts/
 │   ├── analyze_images.py         # CLI for VLM frame perception
+│   ├── show_mission_context.py   # Reconstructs and inspects mission & track context
 │   ├── test_gemini_vision.py     # One-image Gemini smoke test (requires API key)
 │   └── verify_database.py        # Database inspection utility
 │
 └── tests/
+    ├── test_context.py           # 11 ContextManager & lifecycle episode unit tests
     ├── test_pipeline.py          # 5 end-to-end pipeline tests
     ├── test_repository.py        # 4 repository layer tests
     ├── test_vision.py            # 8 vision module tests (mocked)
@@ -437,18 +445,19 @@ vehicle_entries: track_id=vehicle_01 count=2 frames=FRAME-005,FRAME-009
 
 ---
 
-## 9. Test Results (Verified 2026-11-06T09:55+05:30)
+## 9. Test Results (Verified 2026-11-06T10:15+05:30)
 
-**37 tests, 0 failures, 0 errors.**
+**48 tests, 0 failures, 0 errors.**
 
 | Test File | Tests | Description |
 |---|---|---|
+| `test_context.py` | 11 | ContextManager: person_01 (4 obs, standing/walking), vehicle_01 (entering/inside/exiting/re-entry), person_02 warehouse, cross-mission track_id isolation, activity changes, zone changes, >45s gaps, empty frame safety, invalid timestamps, out-of-order rejection, SQLite restart rebuild, VLM detection rejection |
 | `test_pipeline.py` | 5 | End-to-end: idempotency, loitering episodes, broken episodes, walking suppression, separate tracks |
 | `test_repository.py` | 4 | Repository: mission loading, search/history, separate alerts, idempotency |
 | `test_vision.py` | 8 | Vision module: schema validation, mocked analysis, empty detections, missing files, bad format, malformed output, caching, missing API key |
 | `test_vlm_ingestion.py` | 20 | VLM pipeline: persistence, multiple detections, empty detections, cache hit, force reprocess, failure retry, manifest validation, ground-truth isolation, conservative activity (5 tests), prompt version cache invalidation (2 tests), CLI arguments (4 tests), cache-hit reporting (1 test) |
 
-All tests run completely offline with mocked Gemini responses. Zero billable API calls.
+All tests run completely offline with mocked Gemini responses where appropriate. Zero billable API calls.
 
 ---
 
