@@ -1,133 +1,420 @@
-# Drone Security Analyst — Architecture
+# Drone Security Analyst Agent — Architecture Specification
 
-**Status:** design only. Application code is not implemented yet.  
-**Current prototype:** Python standard library and SQLite, fed by simulated frames.  
-**Later stage:** a real vision-language model (VLM), live drone connectivity, and a LangGraph analyst. None of those exist in this repository.
+> **Document Version:** 1.0.0  
+> **Status:** Implemented & Verified Prototype  
+> **Target Role:** FlytBase Agentic AI Engineer Technical Assignment  
 
-The processing pipeline depends on a structured observation, not on how that observation was produced. A simulator fills that structure now. A VLM adapter can fill the same structure later without changing storage or rules.
+---
 
-## 1. Component responsibilities
+## 1. System Overview
 
-### Simulated data source — current prototype
+The **Drone Security Analyst Agent** is structured around a modular, decoupled architecture that processes drone surveillance telemetry and video frames, evaluates deterministic security rules, manages object lifecycles across temporal windows, and provides an evidence-grounded AI analyst agent powered by LangGraph and Google Gemini.
 
-Reads a local scenario. Each record is a stand-in for one video frame: stable `mission_id`, `drone_id`, and `frame_id`; an ISO 8601 timestamp with timezone; telemetry (position and related flight fields); a text description of the frame; and zero or more objects with an explicit `track_id` and category.
-
-This component does not decode video and does not talk to a drone.
-
-### Ingestion and validation — current prototype
-
-Checks the scenario before anything is stored. It rejects missing IDs, timestamps without a timezone, telemetry that cannot be paired with the frame, and objects that have no `track_id`. Valid records are written so that inserting the same frame, observation, or alert again is a no-op.
-
-### Telemetry synchronization — current prototype
-
-Binds each frame to the telemetry sample that shares its timestamp. The stored observation then has both “what was described” and “where the drone was.” If the timestamps do not line up inside a small, explicit tolerance, the frame is rejected rather than attached to the wrong place.
-
-### Vision / perception interface — boundary, simulated tonight
-
-The only type the rest of the pipeline accepts is a structured observation: frame identity, time, description text, and tracks that already carry `track_id`.
-
-Tonight the simulator is the only implementation of this interface. Tomorrow a VLM may read real pixels and emit the same structure. Rules and storage must not branch on which implementation ran. Description text is stored as evidence. It is not an identity key.
-
-### Context management — current prototype
-
-Keeps a short history per `track_id` inside a mission: which frames it appeared in, where it was, and its category. A new frame updates the matching track. A different `track_id` is a different object even when the words in the description look alike.
-
-### Deterministic security rules — current prototype
-
-Pure checks over stored context, zones, and telemetry. Examples of the kind of rule the prototype will encode (exact rule set is chosen when that module is built): an object category inside a restricted zone, or a track that remains in a zone across a minimum number of frames. The same inputs always yield the same alerts. There is no model call inside a rule.
-
-### SQLite storage — current prototype
-
-Local database for frames, observations, track context, and alerts. Primary keys are the stable IDs so writes are idempotent. Indexes support lookup by timestamp, location, and object (`track_id`, category).
-
-### Alerts — current prototype
-
-An alert is a stored row produced by a rule: rule name, severity, `track_id`, `frame_id`, timestamp, and location. Operators read alerts from storage. Creating the same logical alert twice does not insert a second row.
-
-### LangGraph analyst agent — planned next, not built
-
-A later component that reads SQLite and answers historical questions in conversation. It is outside the current prototype. No agent framework is a dependency of ingestion, rules, or storage.
-
-Also planned later, and not wired in: a live drone feed in place of the scenario file, and a VLM adapter behind the perception interface.
-
-## 2. Data flow
+### 1.1 Architecture Diagram: Overall System
 
 ```mermaid
 flowchart TD
-  subgraph now [Current prototype]
-    source[Simulated data source]
-    ingest[Ingestion and validation]
-    sync[Telemetry synchronization]
-    vision[Vision / perception interface]
-    context[Context management]
-    rules[Deterministic security rules]
-    db[(SQLite storage)]
-    alerts[Alerts]
-  end
-  subgraph later [Planned next]
-    drone[Live drone feed]
-    vlm[VLM adapter]
-    agent[LangGraph analyst agent]
-  end
+    subgraph Ingestion ["1. Ingestion Layer"]
+        Sim["Simulated Mission Scenario<br/>(demo_mission.json)"]
+        RawFrames["Raw Surveillance Images<br/>(data/frames/*.png)"]
+        Manifest["Image Manifest<br/>(manifest.json)"]
+    end
 
-  source --> ingest
-  ingest --> sync
-  ingest --> vision
-  sync --> context
-  vision --> context
-  sync --> db
-  vision --> db
-  context --> db
-  context --> rules
-  rules --> alerts
-  alerts --> db
+    subgraph Perception ["2. Multimodal Perception Layer"]
+        Analyzer["GeminiVisionAnalyzer<br/>(google-genai SDK)"]
+        Schemas["Pydantic Schemas<br/>(FrameAnalysis, Detection)"]
+        PromptV["Prompt Versioning<br/>(PROMPT_VERSION = 1.0.1)"]
+        Cache["SHA-256 Content Hash Cache"]
+    end
 
-  drone -.-> ingest
-  vlm -.-> vision
-  db -.-> agent
+    subgraph Persistence ["3. Relational Storage Layer (SQLite)"]
+        DB[("data/drone_security.db")]
+        MissionsTable["missions"]
+        FramesTable["frames (indexed)"]
+        ObsTable["observations (indexed)"]
+        AlertsTable["alerts (indexed)"]
+        VLMAnalyses["vlm_frame_analyses (indexed)"]
+        VLMDetections["vlm_detections (indexed)"]
+    end
+
+    subgraph ContextAlerts ["4. Context Management & Security Rules"]
+        CtxMgr["ContextManager<br/>(Chronological In-Memory Aggregator)"]
+        Episodes["Episode Segmenter<br/>(45s Gap Boundary)"]
+        LoiteringRule["detect_loitering()<br/>(>=60s standing in main_gate)"]
+        EntryCounter["count_vehicle_entries()<br/>(activity=entering)"]
+    end
+
+    subgraph AgentLayer ["5. LangGraph Analyst Agent"]
+        AgentGraph["StateGraph Workflow"]
+        ModelFactory["get_agent_model()<br/>(gemini-3.5-flash-lite)"]
+        Tools["7 Read-Only Database Tools<br/>(app/agent/tools.py)"]
+        Checkpointer[("SqliteSaver Checkpoints<br/>(agent_checkpoints.sqlite)")]
+        CitationGuard["final_guard_node<br/>(Deterministic Grounding Audit)"]
+    end
+
+    subgraph Output ["6. Operator Interaction"]
+        CLI["CLI Interface<br/>(scripts/run_agent.py)"]
+        Recommendations["Evidence-Based Recommendations<br/>(Footage Review, Badge Logs, Guard Dispatch)"]
+    end
+
+    %% Connections
+    Sim -->|Validate & Ingest| FramesTable
+    Sim -->|Validate & Ingest| ObsTable
+    Sim -->|Register| MissionsTable
+
+    RawFrames --> Analyzer
+    Manifest --> Analyzer
+    Analyzer --> Schemas
+    Analyzer --> PromptV
+    Analyzer --> Cache
+    Analyzer -->|Persist Analysis| VLMAnalyses
+    Analyzer -->|Persist Detections| VLMDetections
+
+    FramesTable --> CtxMgr
+    ObsTable --> CtxMgr
+    CtxMgr --> Episodes
+    Episodes --> LoiteringRule
+    ObsTable --> EntryCounter
+    LoiteringRule -->|Store Alert| AlertsTable
+
+    MissionsTable -.-> DB
+    FramesTable -.-> DB
+    ObsTable -.-> DB
+    AlertsTable -.-> DB
+    VLMAnalyses -.-> DB
+    VLMDetections -.-> DB
+
+    DB --> Tools
+    Tools --> AgentGraph
+    ModelFactory --> AgentGraph
+    Checkpointer <--> AgentGraph
+    AgentGraph --> CitationGuard
+    CitationGuard --> CLI
+    CLI --> Recommendations
 ```
 
-Solid arrows are the current prototype’s path. Dotted arrows are replacements or additions that are not implemented. The live feed would enter through ingestion. The VLM would sit behind the same perception interface. The analyst would only read the database.
+### 1.2 Component Responsibility & Boundary Matrix
 
-## 3. What is in which stage
+| Component | Responsibility and System Boundary | Source Anchors |
+| :--- | :--- | :--- |
+| **Mission Ingestion** | Reads and validates raw scenario JSON; checks all frames, tracks, and timestamps before writing. Telemetry and object IDs are supplied ground-truth, not inferred. | [`app/ingestion.py`](file:///D:/ml/drone-security-analyst/app/ingestion.py), [`app/repository.py`](file:///D:/ml/drone-security-analyst/app/repository.py) |
+| **Rule Engine** | Deterministic security rule evaluation (`detect_loitering`, `count_vehicle_entries`) operating directly on SQLite evidence rows without external model calls. | [`app/rules.py`](file:///D:/ml/drone-security-analyst/app/rules.py) |
+| **Context Manager** | Rebuilds object timelines and observation episodes. Merges consecutive observations ($<45$s gap) and strictly rejects uncalibrated VLM detections from persistent tracking. | [`app/context/manager.py`](file:///D:/ml/drone-security-analyst/app/context/manager.py) |
+| **Evidence Database** | SQLite schema holding `missions`, `frames`, `observations`, `alerts`, `vlm_frame_analyses`, and `vlm_detections` with foreign-key constraints and compound B-tree indexes. | [`app/database.py`](file:///D:/ml/drone-security-analyst/app/database.py), [`app/repository.py`](file:///D:/ml/drone-security-analyst/app/repository.py) |
+| **Vision Perception Analyzer** | Analyzes still drone captures using Google Gemini Vision, structured Pydantic schemas, conservative prompts, and SHA-256 caching. IDs are image-scoped (`det_1`, `det_2`). | [`app/perception/gemini_analyzer.py`](file:///D:/ml/drone-security-analyst/app/perception/gemini_analyzer.py), [`app/perception/schemas.py`](file:///D:/ml/drone-security-analyst/app/perception/schemas.py) |
+| **Analyst Agent & Tools** | Stateful LangGraph workflow with 7 read-only retrieval tools, `SqliteSaver` conversation checkpointer, and deterministic citation grounding guard. | [`app/agent/graph.py`](file:///D:/ml/drone-security-analyst/app/agent/graph.py), [`app/agent/tools.py`](file:///D:/ml/drone-security-analyst/app/agent/tools.py), [`app/agent/prompts.py`](file:///D:/ml/drone-security-analyst/app/agent/prompts.py) |
+| **CLI & Operations** | Command-line interfaces for pipeline ingestion (`app/main.py`), image perception (`scripts/analyze_images.py`), agent queries (`scripts/run_agent.py`), and benchmarks. | [`app/main.py`](file:///D:/ml/drone-security-analyst/app/main.py), [`scripts/run_agent.py`](file:///D:/ml/drone-security-analyst/scripts/run_agent.py) |
 
-| Component | Stage | Notes |
-| --- | --- | --- |
-| Simulated data source | Current prototype | Text frames and supplied track IDs |
-| Ingestion and validation | Current prototype | Reject bad records; idempotent writes |
-| Telemetry synchronization | Current prototype | Pair frame time with drone telemetry |
-| Vision / perception interface | Current prototype | Simulator + Gemini Vision analyzer (`app/perception/`) |
-| Dedicated VLM storage | Current prototype | `vlm_frame_analyses` and `vlm_detections` tables in SQLite |
-| VLM Frame Ingestion | Current prototype | Image manifest, SHA-256 caching, single-image CLI |
-| Context management | Current prototype | State keyed by `track_id` |
-| Deterministic security rules | Current prototype | Loitering continuity (45s gap) & vehicle entry counting |
-| SQLite storage | Current prototype | Frames, observations, context, alerts, VLM tables, indexes |
-| Alerts | Current prototype | Stored output of rules with `track_id` preservation |
-| Live drone connectivity | Planned next | Not a data source in this version |
-| LangGraph analyst agent | Planned next | Question answering over stored history |
+---
 
-## 4. VLM Perception and Storage Architecture
+## 2. Core Architectural Subsystems
 
-To preserve the 12-frame ground-truth simulation without data pollution, real image perception uses dedicated tables and explicit provenance:
+### A. Data Ingestion Pipeline
 
-1. **Image Manifest (`data/frames/manifest.json`):**
-   - Catalogues local frame images.
-   - Retains strict integrity: missing metadata (GPS, capture time, zone) remains `null` rather than fabricated.
-   - Prevents path traversal vulnerabilities.
+The ingestion pipeline handles raw drone surveillance mission data:
 
-2. **Dedicated Storage Tables:**
-   - `vlm_frame_analyses`: Stores visual captions, model identifier, prompt version, execution latency, and file hash. Keyed by `UNIQUE(image_hash, model_name, prompt_version)` for zero-cost idempotent caching.
-   - `vlm_detections`: Stores image-scoped detections (`det_1`, `det_2`, ...) with category, color, posture/activity, confidence, and grounded visual evidence. Does NOT assign persistent track IDs.
+1. **Mission Scenario Ingestion:**
+   - Evaluated by [`app/ingestion.py`](file:///D:/ml/drone-security-analyst/app/ingestion.py) via `ingest_mission()`.
+   - Accepts scenario payloads such as [`data/scenarios/demo_mission.json`](file:///D:/ml/drone-security-analyst/data/scenarios/demo_mission.json).
+   - Validates that each mission defines a unique `mission_id`, `drone_id`, `mission_date`, `timezone`, and `source`.
+   - Ingestion is strictly **idempotent**: running the pipeline multiple times does not create duplicate mission records.
 
-3. **Ground-Truth vs Model Isolation:**
-   - Ground truth resides in `missions`, `frames`, `observations`, and `alerts`.
-   - VLM model predictions reside in `vlm_frame_analyses` and `vlm_detections`.
-   - Downstream tracking agents can link un-tracked VLM detections across frames into continuous tracks without corrupting the benchmark test answer key.
+2. **Simulated Telemetry Pairing:**
+   - Every video frame record contains explicit spatial telemetry: `latitude` (float), `longitude` (float), `altitude_m` (float), `zone` (e.g. `main_gate`, `warehouse`), and an ISO 8601 timestamp with an explicit timezone offset (e.g. `2026-11-06T00:00:00+05:30`).
+   - If a timestamp lacks timezone information, ingestion raises a `ValueError` immediately to prevent ambiguous temporal indexing.
 
-## 5. Design constraints
+3. **Frame & Observation Extraction:**
+   - A frame record can contain zero, one, or multiple object observations.
+   - Observations capture `object_type` (`person`, `vehicle`), `track_id` (`person_01`, `vehicle_01`), `activity` (`standing`, `walking`, `entering`, `inside`, `exiting`), `color`, and `confidence` $\in [0.0, 1.0]$.
+   - Empty frames (e.g. `FRAME-008` and `FRAME-012` where no objects are present) are stored with an empty observations array to accurately record surveillance coverage during quiescent periods.
 
-- Python 3.11 or a compatible Python 3. Current prototype libraries: `sqlite3`, `json`, `datetime`, `pathlib`, `argparse`, `dataclasses`, `unittest`.
-- No API keys in source code. This version does not call a paid model API.
-- Timestamps are ISO 8601 with timezone information.
-- Identity of a mission, drone, frame, or object comes only from the IDs in the scenario.
-- The pipeline stays independent of the perception backend so a VLM can be added later without rewriting storage or rules.
+---
+
+### B. Perception Pipeline (Vision-Language Model)
+
+The perception subsystem analyzes physical drone frame captures without confusing still-image predictions with persistent multi-frame tracking:
+
+1. **Multimodal Analyzer:**
+   - Located in [`app/perception/gemini_analyzer.py`](file:///D:/ml/drone-security-analyst/app/perception/gemini_analyzer.py) (`GeminiVisionAnalyzer`).
+   - Built on the modern Google GenAI SDK (`google-genai`).
+   - Analyzes local `.png` and `.jpg` captures using structured output prompting.
+   - Default model: `gemini-3.5-flash-lite` (configurable via `GEMINI_MODEL`).
+
+2. **Schema Enforcement & Classification:**
+   - Pydantic models in [`app/perception/schemas.py`](file:///D:/ml/drone-security-analyst/app/perception/schemas.py):
+     - `FrameAnalysis`: `caption`, `detections`, `model_name`, `prompt_version`, `latency_ms`.
+     - `Detection`: `detection_id`, `object_type` (`person`, `vehicle`, `unknown`), `color`, `activity`, `confidence` $\in [0.0, 1.0]$, `visual_evidence`.
+   - **Conservative Activity Prompts (`PROMPT_VERSION = "1.0.1"`):** Enforces strict still-frame semantics in [`app/perception/prompts.py`](file:///D:/ml/drone-security-analyst/app/perception/prompts.py). If a single still image shows a vehicle near an open gate without explicit proof of boundary crossing, it must classify the activity as `unknown` or `parked`—never hallucinating speed, continuous trajectory, or intent.
+
+3. **Content-Addressable Caching:**
+   - In [`app/perception/ingestion.py`](file:///D:/ml/drone-security-analyst/app/perception/ingestion.py), every image is hashed via SHA-256 before inference.
+   - The primary cache lookup checks `vlm_frame_analyses` for `(image_hash, model_name, prompt_version)`.
+   - If a prompt version changes (e.g. upgrading from `1.0.0` to `1.0.1`), cache lookup misses automatically, triggering re-analysis while preserving historical records for comparison.
+
+---
+
+### C. Persistence and Indexing
+
+Storage is managed by SQLite in [`app/database.py`](file:///D:/ml/drone-security-analyst/app/database.py) with foreign keys strictly enabled (`PRAGMA foreign_keys = ON`).
+
+#### Schema Relationship Diagram
+
+```mermaid
+erDiagram
+    missions ||--o{ frames : "contains"
+    frames ||--o{ observations : "contains"
+    missions ||--o{ alerts : "triggers"
+    vlm_frame_analyses ||--o{ vlm_detections : "extracts"
+
+    missions {
+        string mission_id PK
+        string drone_id
+        string mission_date
+        string timezone
+        string source
+        string created_at
+    }
+
+    frames {
+        string frame_id PK
+        string mission_id FK
+        string drone_id
+        string timestamp
+        real latitude
+        real longitude
+        real altitude_m
+        string zone
+        string description
+        string image_path
+    }
+
+    observations {
+        string observation_id PK
+        string frame_id FK
+        string object_type
+        string track_id
+        string color
+        string activity
+        real confidence
+    }
+
+    alerts {
+        string alert_id PK
+        string mission_id FK
+        string event_type
+        string severity
+        string track_id
+        string zone
+        string start_time
+        string end_time
+        real duration_seconds
+        string evidence_frame_ids
+        string status
+    }
+
+    vlm_frame_analyses {
+        string analysis_id PK
+        string image_name
+        string image_hash
+        string model_name
+        string prompt_version
+        real latency_ms
+        string status
+    }
+
+    vlm_detections {
+        string detection_id PK
+        string analysis_id FK
+        string object_type
+        string color
+        string activity
+        real confidence
+        string visual_evidence
+    }
+```
+
+#### Indexing Strategy
+To ensure sub-millisecond retrieval as frame counts scale, composite B-tree indexes are maintained:
+1. `idx_frames_mission_timestamp` ON `frames(mission_id, timestamp)`: Supports temporal range scans within a mission.
+2. `idx_frames_zone_timestamp` ON `frames(zone, timestamp)`: Powers zone-specific time-bounded queries.
+3. `idx_observations_object_track` ON `observations(object_type, track_id)`: Accelerates object-level lifecycle queries.
+4. `idx_observations_frame` ON `observations(frame_id)`: Optimizes joins between frames and observations.
+5. `idx_alerts_mission_event` ON `alerts(mission_id, event_type)`: Accelerates alert filtering.
+6. `idx_vlm_analyses_hash` ON `vlm_frame_analyses(image_hash, model_name)`: Powers perception cache checks.
+
+> For empirical benchmark measurements across 100, 1,000, and 5,000 frames demonstrating index plan usage and linear scalability, see [`docs/SCALABILITY_BENCHMARK.md`](./SCALABILITY_BENCHMARK.md).
+
+---
+
+### D. Context Management
+
+Located in [`app/context/manager.py`](file:///D:/ml/drone-security-analyst/app/context/manager.py) and [`app/context/models.py`](file:///D:/ml/drone-security-analyst/app/context/models.py), the `ContextManager` maintains chronological continuity across discrete frames:
+
+1. **In-Memory Reconstruction:**
+   - Reconstructs full mission and track contexts from stored SQLite observations via `load_from_database(mission_id)`.
+   - Separates tracks across distinct missions even if track identifiers collide.
+
+2. **Temporal Continuity & Episode Segmentation:**
+   - Raw observations are sorted chronologically by timestamp.
+   - Grouped into `ObservationEpisode` records based on continuous activity and location.
+   - **45-Second Boundary:** If the time gap between consecutive observations of a track exceeds 45 seconds (`MAX_EPISODE_GAP_SECONDS = 45.0`), or if the entity changes its zone or activity, the current episode concludes and a new episode begins.
+   - Calculates exact observed duration: $\Delta t = t_{\text{last}} - t_{\text{first}}$.
+
+3. **Safeguard Against Uncalibrated VLM Pollution:**
+   - `ContextManager.add_observation()` explicitly rejects uncalibrated VLM detections (`is_vlm_detection` or `detection_id`).
+   - Prevents single still-frame visual detections from masquerading as persistent multi-frame tracks without validated re-identification tracking.
+
+---
+
+### E. Alert Pipeline
+
+Alert generation is deterministic and decoupled from LLM inference:
+
+1. **Loitering Detection Rule (`detect_loitering` in `app/rules.py`):**
+   - Scans stored observations for `object_type == "person"`, `activity == "standing"`, and `zone == "main_gate"`.
+   - Iterates over continuous episodes obeying the 45-second continuity boundary.
+   - If an unbroken episode has $\Delta t \ge 60.0\text{ seconds}$, an alert record is synthesized:
+     - `alert_id`: Composite deterministic string `"{mission_id}|{event_type}|{track_id}|{zone}|{start_time}"`.
+     - `severity`: `"medium"`.
+     - `evidence_frame_ids`: Array of all frame IDs within the qualifying episode (e.g. `["FRAME-001", "FRAME-002", "FRAME-003"]`).
+     - Inserted idempotently via `insert_alert()`.
+
+2. **Vehicle Entry Counter (`count_vehicle_entries` in `app/rules.py`):**
+   - Filters a tracked vehicle's lifecycle history strictly for `activity == "entering"`.
+   - Observations where the vehicle is `inside` or `exiting` do not increment the entry counter.
+
+---
+
+### F. LangGraph Analyst Agent
+
+The AI Analyst Agent enables security operators to investigate missions using natural language while guaranteeing that all factual assertions are backed by database evidence:
+
+#### Architecture Diagram: Agent Investigation Workflow
+
+```mermaid
+sequenceDiagram
+    autonumber
+    actor Operator as Security Operator
+    participant CLI as scripts/run_agent.py
+    participant Checkpoint as agent_checkpoints.sqlite
+    participant Graph as LangGraph StateGraph
+    participant Model as Gemini (gemini-3.5-flash-lite)
+    participant Router as conditional_router
+    participant ToolNode as LangGraph ToolNode
+    participant Tools as 7 DB Tools (app/agent/tools.py)
+    participant DB as drone_security.db
+    participant Reducer as collect_tool_evidence
+    participant Guard as final_guard_node
+
+    Operator->>CLI: "What security alerts occurred?"
+    CLI->>Checkpoint: Load thread history (thread_id)
+    Checkpoint-->>CLI: Existing Message State
+    CLI->>Graph: invoke({"messages": [HumanMessage], "mission_id": "MISSION-001"})
+    
+    Graph->>Model: invoke(SystemPrompt + Messages + ToolDefs)
+    Model-->>Graph: AIMessage(tool_calls=[get_alerts(mission_id="MISSION-001")])
+    
+    Graph->>Router: Inspect last message
+    Router->>ToolNode: Route to "tool_node" (tool call present)
+    
+    ToolNode->>Tools: get_alerts("MISSION-001")
+    Tools->>DB: SELECT * FROM alerts WHERE mission_id = ?
+    DB-->>Tools: Alert rows
+    Tools-->>ToolNode: Tool JSON result + evidence_provenance
+    ToolNode-->>Graph: ToolMessage(content=JSON)
+    
+    Graph->>Reducer: collect_tool_evidence(state)
+    Reducer-->>Graph: Update state.evidence_refs (frame_ids, alert_ids, track_ids)
+    
+    Graph->>Model: invoke(Messages + ToolMessage)
+    Model-->>Graph: AIMessage("A loitering alert occurred at main_gate [FRAME-001]...")
+    
+    Graph->>Router: Inspect last message
+    Router->>Guard: Route to "final_guard_node" (no tool calls)
+    
+    Guard->>Guard: Regex audit: cited IDs vs state.evidence_refs
+    alt Citations Verified
+        Guard-->>Graph: Return final answer unmodified
+    else Citations Unverified
+        Guard-->>Graph: Append Warning: Deterministic Grounding Audit
+    end
+
+    Graph->>Checkpoint: Save final state checkpoint
+    Graph-->>CLI: Final AIMessage
+    CLI-->>Operator: Display grounded response + recommendations
+```
+
+#### Detailed Agent Components:
+1. **Agent State (`app/agent/state.py`):**
+   - `messages`: Conversation history accumulated via `add_messages`.
+   - `evidence_refs`: Evidence provenance registry merging `frame_ids`, `track_ids`, `alert_ids`, `analysis_ids`, and `detection_ids` without duplicates.
+   - `iteration_count`: Number of tool round-trips (capped at `MAX_TOOL_ITERATIONS = 5` to prevent infinite loops).
+   - `errors`: Accumulated operational warnings.
+
+2. **Seven Read-Only Database Tools (`app/agent/tools.py`):**
+   - `get_mission_context(mission_id)`: Returns high-level mission timeline, track counts, and alert types.
+   - `get_object_history(mission_id, track_id)`: Returns lifecycle history and observation episodes for an entity.
+   - `get_alerts(mission_id, severity, event_type)`: Returns registered security alerts and evidence frames.
+   - `search_ground_truth_observations(...)`: Filters ground-truth observations by object type, activity, zone, time.
+   - `search_vlm_detections(...)`: Searches visual detections with always-on prompt version deduplication.
+   - `search_frames(...)`: Searches individual frame metadata and scene descriptions.
+   - `get_database_summary()`: Returns system-wide statistics for ground-truth and perception layers.
+
+3. **Deterministic Grounding Guard (`final_guard_node` in `app/agent/graph.py`):**
+   - Evaluates the model's response using strict regular expressions:
+     - `RE_FRAME_ID`: Matches `FRAME-xxx`
+     - `RE_ALERT_ID`: Matches `MISSION-xxx|...`
+     - `RE_VLM_IDENTIFIER`: Matches `VLM-xxx` (both analysis IDs and composite detection IDs like `VLM-...:det_1`)
+   - Audits all cited identifiers against the `evidence_refs` set gathered during tool execution.
+   - If unverified citations appear, appends a `[!WARNING] Deterministic Grounding Audit` notice.
+
+4. **Actionable Security Recommendations (`app/agent/prompts.py`):**
+   - Guides the agent to separate factual evidence from suggested operational follow-up actions.
+   - Standard recommendations include:
+     - Loitering: Review video frames, cross-reference badge logs, notify physical security.
+     - Repeated vehicle entry: Verify delivery/contractor schedules, check gate access logs, human guard inspection.
+     - Negative evidence: State that no database records were found without claiming definitive proof of physical non-existence.
+
+---
+
+## 3. Frame Indexing & Retrieval Architecture
+
+### Diagram 3: Frame Indexing and Retrieval Flow
+
+```mermaid
+flowchart LR
+    subgraph WritePath ["Write Path (Ingestion & Storage)"]
+        FrameIn["Frame Record<br/>{frame_id, timestamp, zone, ...}"] --> InsertFrame["insert_frame()"]
+        ObsIn["Observation Records<br/>{track_id, object_type, ...}"] --> InsertObs["insert_observation()"]
+        InsertFrame --> FramesTable[("Table: frames")]
+        InsertObs --> ObsTable[("Table: observations")]
+        
+        FramesTable --> Idx1["Index: idx_frames_mission_timestamp<br/>(mission_id, timestamp)"]
+        FramesTable --> Idx2["Index: idx_frames_zone_timestamp<br/>(zone, timestamp)"]
+        ObsTable --> Idx3["Index: idx_observations_object_track<br/>(object_type, track_id)"]
+        ObsTable --> Idx4["Index: idx_observations_frame<br/>(frame_id)"]
+    end
+
+    subgraph QueryPath ["Query Path (Read-Only Tool Retrieval)"]
+        Q1["Q1: Mission & Time Range<br/>WHERE mission_id=? AND timestamp BETWEEN ? AND ?"]
+        Q2["Q2: Zone & Time Range<br/>WHERE zone=? AND timestamp BETWEEN ? AND ?"]
+        Q3["Q3: Object Type Query<br/>WHERE object_type=? JOIN frames"]
+
+        Q1 -->|B-Tree Index Scan| Idx1
+        Q2 -->|B-Tree Index Scan| Idx2
+        Q3 -->|B-Tree Index Scan| Idx3
+        Idx3 -->|Join Lookup| Idx4
+
+        Idx1 --> Result["Sub-Millisecond<br/>Result Set"]
+        Idx2 --> Result
+        Idx4 --> Result
+        Result --> ToolProv["Tool Payload +<br/>evidence_provenance"]
+    end
+```
+
+### Retrieval Latency Characteristics
+As verified in the scalability benchmark:
+- **100 Frames (198 Obs):** Query latency is $\approx 0.04 - 0.08\text{ ms}$.
+- **1,000 Frames (2,025 Obs):** Query latency is $\approx 0.35 - 0.51\text{ ms}$.
+- **5,000 Frames (9,965 Obs):** Query latency remains $< 3.5\text{ ms}$.
+Because queries execute via composite B-tree index seeks rather than table scans, latency scales with the number of qualifying rows rather than total database size.
