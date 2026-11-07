@@ -1,0 +1,386 @@
+"""Seven read-only database tools for the Drone Security Analyst Agent.
+
+Every tool strictly validates inputs, enforces safety limits (max 50 records),
+returns JSON-serializable dictionaries, and provides an 'evidence_provenance' block
+registering exact frame_ids, track_ids, alert_ids, and analysis_ids.
+"""
+
+from __future__ import annotations
+
+from typing import Any
+from langchain_core.tools import tool
+
+from app.context.manager import ContextManager
+from app.repository import (
+    get_alerts as repo_get_alerts,
+    get_database_summary as repo_get_db_summary,
+    get_vlm_summary as repo_get_vlm_summary,
+    list_observations as repo_list_observations,
+    search_frames as repo_search_frames,
+    search_vlm_detections as repo_search_vlm_detections,
+)
+
+MAX_TOOL_RESULT_LIMIT: int = 50
+
+
+@tool
+def get_mission_context(mission_id: str) -> dict[str, Any]:
+    """Retrieve high-level mission context, including active tracks, observation episodes, and alert summaries.
+
+    Use this tool to get an overarching summary of what happened during a mission.
+    Requires an explicit mission_id (e.g. 'MISSION-001').
+    """
+    if not mission_id or not isinstance(mission_id, str) or not mission_id.strip():
+        return {
+            "error": "A non-empty mission_id string is required (e.g. 'MISSION-001').",
+            "evidence_provenance": {"source_type": "ground_truth"},
+        }
+
+    m_id = mission_id.strip()
+    ctx_mgr = ContextManager()
+    ctx_mgr.load_from_database(mission_id=m_id)
+    mission_ctx = ctx_mgr.get_mission_context(mission_id=m_id)
+
+    track_ids = list(mission_ctx.tracks.keys())
+    alert_ids = [a["alert_id"] for a in mission_ctx.alert_summaries if "alert_id" in a]
+    frame_ids: list[str] = []
+    for trk in mission_ctx.tracks.values():
+        for fid in trk.frame_ids:
+            if fid not in frame_ids:
+                frame_ids.append(fid)
+
+    summary_data = {
+        "mission_id": mission_ctx.mission_id,
+        "first_observed": mission_ctx.first_observed,
+        "last_observed": mission_ctx.last_observed,
+        "track_count": mission_ctx.track_count,
+        "tracks": {
+            t_id: {
+                "object_type": trk.object_type,
+                "first_seen": trk.first_seen,
+                "last_seen": trk.last_seen,
+                "observation_count": trk.observation_count,
+                "observed_zones": trk.observed_zones,
+                "observed_activities": trk.observed_activities,
+                "current_activity": trk.current_activity,
+                "episodes_count": len(trk.episodes),
+            }
+            for t_id, trk in mission_ctx.tracks.items()
+        },
+        "alerts_count": len(mission_ctx.alert_summaries),
+        "alert_events": [a.get("event_type") for a in mission_ctx.alert_summaries],
+    }
+
+    return {
+        "data": summary_data,
+        "evidence_provenance": {
+            "source_type": "ground_truth",
+            "frame_ids": frame_ids,
+            "track_ids": track_ids,
+            "alert_ids": alert_ids,
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+@tool
+def get_object_history(mission_id: str, track_id: str) -> dict[str, Any]:
+    """Retrieve the complete lifecycle history and observation episodes of a specific tracked object.
+
+    Use this tool when answering questions about a specific entity (e.g. person_01, vehicle_01).
+    Returns first_seen, last_seen, activities, zones, frame IDs, and discrete observation episodes.
+    """
+    if not mission_id or not isinstance(mission_id, str) or not mission_id.strip():
+        return {"error": "A non-empty mission_id string is required.", "evidence_provenance": {"source_type": "ground_truth"}}
+    if not track_id or not isinstance(track_id, str) or not track_id.strip():
+        return {"error": "A non-empty track_id string is required.", "evidence_provenance": {"source_type": "ground_truth"}}
+
+    m_id = mission_id.strip()
+    t_id = track_id.strip()
+
+    ctx_mgr = ContextManager()
+    ctx_mgr.load_from_database(mission_id=m_id)
+    track_ctx = ctx_mgr.get_track_context(m_id, t_id)
+
+    if track_ctx is None:
+        return {
+            "data": None,
+            "message": f"No ground-truth track '{t_id}' found in mission '{m_id}'.",
+            "evidence_provenance": {
+                "source_type": "ground_truth",
+                "frame_ids": [],
+                "track_ids": [],
+                "alert_ids": [],
+                "analysis_ids": [],
+                "detection_ids": [],
+            },
+        }
+
+    return {
+        "data": track_ctx.to_dict(),
+        "evidence_provenance": {
+            "source_type": "ground_truth",
+            "frame_ids": list(track_ctx.frame_ids),
+            "track_ids": [t_id],
+            "alert_ids": [],
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+@tool
+def get_alerts(mission_id: str) -> dict[str, Any]:
+    """Retrieve all verified security alerts generated by deterministic rules for a mission.
+
+    Use this tool to find out what security incidents or violations were triggered (e.g. loitering).
+    Returns event types, severity, trigger timestamps, durations, and supporting evidence frame IDs.
+    """
+    if not mission_id or not isinstance(mission_id, str) or not mission_id.strip():
+        return {"error": "A non-empty mission_id string is required.", "evidence_provenance": {"source_type": "ground_truth"}}
+
+    m_id = mission_id.strip()
+    alerts = repo_get_alerts(mission_id=m_id)
+
+    frame_ids: list[str] = []
+    track_ids: list[str] = []
+    alert_ids: list[str] = []
+
+    for a in alerts:
+        if a.get("alert_id"):
+            alert_ids.append(a["alert_id"])
+        if a.get("track_id") and a["track_id"] not in track_ids:
+            track_ids.append(a["track_id"])
+        for fid in a.get("evidence_frame_ids", []):
+            if fid not in frame_ids:
+                frame_ids.append(fid)
+
+    return {
+        "data": alerts,
+        "evidence_provenance": {
+            "source_type": "ground_truth",
+            "frame_ids": frame_ids,
+            "track_ids": track_ids,
+            "alert_ids": alert_ids,
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+@tool
+def search_ground_truth_observations(
+    mission_id: str,
+    object_type: str | None = None,
+    zone: str | None = None,
+    activity: str | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Search trusted ground-truth observations across video frames within a mission.
+
+    Can filter by object_type ('person', 'vehicle'), zone ('main_gate', 'warehouse'),
+    activity ('standing', 'walking', 'entering', 'inside', 'exiting'), or ISO timestamp range.
+    """
+    if not mission_id or not isinstance(mission_id, str) or not mission_id.strip():
+        return {"error": "A non-empty mission_id string is required.", "evidence_provenance": {"source_type": "ground_truth"}}
+
+    m_id = mission_id.strip()
+    safe_limit = max(1, min(limit or 50, MAX_TOOL_RESULT_LIMIT))
+
+    all_obs = repo_list_observations(mission_id=m_id)
+
+    filtered = []
+    for obs in all_obs:
+        if object_type and obs.get("object_type", "").lower() != object_type.lower():
+            continue
+        if zone and obs.get("zone", "").lower() != zone.lower():
+            continue
+        if activity and obs.get("activity", "").lower() != activity.lower():
+            continue
+        if start_time and obs.get("timestamp", "") < start_time:
+            continue
+        if end_time and obs.get("timestamp", "") > end_time:
+            continue
+        filtered.append(obs)
+        if len(filtered) >= safe_limit:
+            break
+
+    frame_ids = sorted(list({o["frame_id"] for o in filtered if o.get("frame_id")}))
+    track_ids = sorted(list({o["track_id"] for o in filtered if o.get("track_id")}))
+
+    return {
+        "data": filtered,
+        "count": len(filtered),
+        "evidence_provenance": {
+            "source_type": "ground_truth",
+            "frame_ids": frame_ids,
+            "track_ids": track_ids,
+            "alert_ids": [],
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+@tool
+def search_vlm_detections(
+    object_type: str | None = None,
+    color: str | None = None,
+    activity: str | None = None,
+    zone: str | None = None,
+    mission_id: str | None = None,
+    image_name: str | None = None,
+    prompt_version: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Search visual detections generated by Gemini Vision from analyzed drone images.
+
+    IMPORTANT ARCHITECTURAL RULES:
+    1. Single Still-Frame Scope: VLM detections are image-level model predictions and DO NOT have persistent cross-frame track IDs.
+    2. Version Deduplication: By default, this tool ALWAYS returns detections ONLY from the latest successful analysis per image and configured model, preventing duplicate object counts across multiple prompt versions (e.g. v1.0.0 vs v1.0.1).
+    3. Historical Inspection: Detections from an older prompt version are returned ONLY if the operator explicitly requests that version via the 'prompt_version' argument (e.g. prompt_version='1.0.0').
+    4. Mission Isolation: Downloaded surveillance frame images currently lack mission metadata (mission_id is NULL). Do not filter by mission_id unless specifically looking for calibrated mission frames.
+    """
+    safe_limit = max(1, min(limit or 50, MAX_TOOL_RESULT_LIMIT))
+
+    # Retrieve detections from repository
+    raw_results = repo_search_vlm_detections(
+        object_type=object_type,
+        color=color,
+        activity=activity,
+        zone=zone,
+        mission_id=mission_id,
+        min_confidence=None,
+    )
+
+    # Optional image_name and prompt_version filtering
+    filtered = []
+    for d in raw_results:
+        if image_name and d.get("image_name", "").lower() != image_name.lower():
+            continue
+        if prompt_version and d.get("prompt_version") != prompt_version:
+            continue
+        filtered.append(d)
+
+    # By default (unless a specific prompt_version was requested for historical inspection),
+    # strictly return ONLY detections from the latest analysis per image_name
+    if not prompt_version:
+        latest_analysis_by_image: dict[str, str] = {}
+        for d in filtered:
+            img = d.get("image_name", "")
+            p_at = d.get("processed_at", "")
+            if img not in latest_analysis_by_image or p_at > latest_analysis_by_image[img]:
+                latest_analysis_by_image[img] = p_at
+
+        deduped = [
+            d for d in filtered
+            if d.get("processed_at") == latest_analysis_by_image.get(d.get("image_name", ""))
+        ]
+        results = deduped[:safe_limit]
+        is_deduped = True
+    else:
+        results = filtered[:safe_limit]
+        is_deduped = False
+
+    analysis_ids = sorted(list({r["analysis_id"] for r in results if r.get("analysis_id")}))
+    detection_ids = sorted(list({r["detection_id"] for r in results if r.get("detection_id")}))
+
+    return {
+        "data": results,
+        "count": len(results),
+        "deduplicated_by_latest": is_deduped,
+        "evidence_provenance": {
+            "source_type": "gemini_vlm",
+            "frame_ids": [],
+            "track_ids": [],
+            "alert_ids": [],
+            "analysis_ids": analysis_ids,
+            "detection_ids": detection_ids,
+        },
+    }
+
+
+@tool
+def search_frames(
+    mission_id: str,
+    zone: str | None = None,
+    start_time: str | None = None,
+    end_time: str | None = None,
+    object_type: str | None = None,
+    limit: int = 50,
+) -> dict[str, Any]:
+    """Search individual drone surveillance video frames by mission, zone, time range, or observed object type.
+
+    Returns frame IDs, timestamps, GPS coordinates, drone altitude, zone, and scene description.
+    """
+    if not mission_id or not isinstance(mission_id, str) or not mission_id.strip():
+        return {"error": "A non-empty mission_id string is required.", "evidence_provenance": {"source_type": "ground_truth"}}
+
+    m_id = mission_id.strip()
+    safe_limit = max(1, min(limit or 50, MAX_TOOL_RESULT_LIMIT))
+
+    frames = repo_search_frames(
+        mission_id=m_id,
+        start_time=start_time,
+        end_time=end_time,
+        zone=zone,
+        object_type=object_type,
+    )
+
+    limited = frames[:safe_limit]
+    frame_ids = [f["frame_id"] for f in limited if f.get("frame_id")]
+
+    return {
+        "data": limited,
+        "count": len(limited),
+        "evidence_provenance": {
+            "source_type": "ground_truth",
+            "frame_ids": frame_ids,
+            "track_ids": [],
+            "alert_ids": [],
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+@tool
+def get_database_summary() -> dict[str, Any]:
+    """Retrieve overall system database summary statistics.
+
+    Provides high-level counts for both the simulated ground-truth layer
+    (missions, frames, observations, alerts) and the VLM perception layer
+    (total analyses, successful/failed analyses, total detections, unique images).
+    """
+    gt_sum = repo_get_db_summary()
+    vlm_sum = repo_get_vlm_summary()
+
+    return {
+        "data": {
+            "ground_truth_layer": gt_sum,
+            "vlm_perception_layer": vlm_sum,
+        },
+        "evidence_provenance": {
+            "source_type": "system_summary",
+            "frame_ids": [],
+            "track_ids": [],
+            "alert_ids": [],
+            "analysis_ids": [],
+            "detection_ids": [],
+        },
+    }
+
+
+ALL_TOOLS = [
+    get_mission_context,
+    get_object_history,
+    get_alerts,
+    search_ground_truth_observations,
+    search_vlm_detections,
+    search_frames,
+    get_database_summary,
+]
+
