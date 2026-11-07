@@ -1,0 +1,4 @@
+n_frames,n_observations,generation_time_ms,insertion_time_s,insertion_rate_frames_per_s,q1_avg_ms,q1_median_ms,q1_n_returned,q1_index_used,q2_avg_ms,q2_median_ms,q2_n_returned,q2_index_used,q3_avg_ms,q3_median_ms,q3_n_returned,q3_index_used,all_correctness_pass
+100,198,1.08,0.0021,47619.0,0.1688,0.0601,34,True,0.0415,0.0406,24,True,0.0442,0.0427,20,True,True
+1000,2025,9.8,0.0153,65359.5,0.5291,0.5073,334,True,0.3707,0.3689,245,True,0.3952,0.391,171,True,True
+5000,9965,51.25,0.0758,65963.1,3.0467,2.8401,1667,True,2.0431,2.0382,1227,True,20.743,5.0191,821,True,True

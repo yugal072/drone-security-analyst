@@ -1,0 +1,205 @@
+{
+  "benchmark_config": {
+    "python_version": "3.12.10 (tags/v3.12.10:0cc8128, Apr  8 2025, 12:21:36) [MSC v.1943 64 bit (AMD64)]",
+    "sqlite_version": "3.49.1",
+    "random_seed": 42,
+    "dataset_sizes": [
+      100,
+      1000,
+      5000
+    ],
+    "repetitions": 5,
+    "warmup_runs": 1,
+    "missions": [
+      "BENCH-001",
+      "BENCH-002",
+      "BENCH-003"
+    ],
+    "zones": [
+      "main_gate",
+      "parking",
+      "entrance",
+      "perimeter"
+    ],
+    "object_types": [
+      "person",
+      "car",
+      "truck",
+      "motorcycle"
+    ]
+  },
+  "production_db_baseline": {
+    "missions": 1,
+    "frames": 12,
+    "observations": 10,
+    "alerts": 1
+  },
+  "production_db_post_run": {
+    "missions": 1,
+    "frames": 12,
+    "observations": 10,
+    "alerts": 1
+  },
+  "production_db_unchanged": true,
+  "results": [
+    {
+      "n_frames": 100,
+      "n_observations": 198,
+      "generation_time_ms": 1.08,
+      "insertion_time_s": 0.0021,
+      "insertion_rate_frames_per_s": 47619.0,
+      "q1_mission_timestamp": {
+        "avg_ms": 0.1688,
+        "median_ms": 0.0601,
+        "min_ms": 0.0559,
+        "max_ms": 0.5956,
+        "n_returned": 34,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_mission_timestamp (mission_id=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q2_zone_timestamp": {
+        "avg_ms": 0.0415,
+        "median_ms": 0.0406,
+        "min_ms": 0.0397,
+        "max_ms": 0.0451,
+        "n_returned": 24,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_zone_timestamp (zone=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q3_object_type_mission": {
+        "avg_ms": 0.0442,
+        "median_ms": 0.0427,
+        "min_ms": 0.0423,
+        "max_ms": 0.0494,
+        "n_returned": 20,
+        "index_used": true,
+        "plan": [
+          "{'id': 6, 'parent': 0, 'notused': 62, 'detail': 'SEARCH o USING INDEX idx_observations_object_track (object_type=?)'}",
+          "{'id': 13, 'parent': 0, 'notused': 46, 'detail': 'SEARCH f USING INDEX sqlite_autoindex_frames_1 (frame_id=?)'}"
+        ]
+      },
+      "correctness": {
+        "frame_count_correct": true,
+        "observation_count_correct": true,
+        "frame_ids_unique": true,
+        "all_zone_queries_return_rows": true,
+        "mission_query_nonzero": true,
+        "no_orphan_observations": true,
+        "q1_expected_index_used": true,
+        "q2_expected_index_used": true,
+        "q3_observation_index_used": true
+      },
+      "all_correctness_pass": true
+    },
+    {
+      "n_frames": 1000,
+      "n_observations": 2025,
+      "generation_time_ms": 9.8,
+      "insertion_time_s": 0.0153,
+      "insertion_rate_frames_per_s": 65359.5,
+      "q1_mission_timestamp": {
+        "avg_ms": 0.5291,
+        "median_ms": 0.5073,
+        "min_ms": 0.5037,
+        "max_ms": 0.6155,
+        "n_returned": 334,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_mission_timestamp (mission_id=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q2_zone_timestamp": {
+        "avg_ms": 0.3707,
+        "median_ms": 0.3689,
+        "min_ms": 0.3626,
+        "max_ms": 0.3865,
+        "n_returned": 245,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_zone_timestamp (zone=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q3_object_type_mission": {
+        "avg_ms": 0.3952,
+        "median_ms": 0.391,
+        "min_ms": 0.3827,
+        "max_ms": 0.4223,
+        "n_returned": 171,
+        "index_used": true,
+        "plan": [
+          "{'id': 6, 'parent': 0, 'notused': 62, 'detail': 'SEARCH o USING INDEX idx_observations_object_track (object_type=?)'}",
+          "{'id': 13, 'parent': 0, 'notused': 46, 'detail': 'SEARCH f USING INDEX sqlite_autoindex_frames_1 (frame_id=?)'}"
+        ]
+      },
+      "correctness": {
+        "frame_count_correct": true,
+        "observation_count_correct": true,
+        "frame_ids_unique": true,
+        "all_zone_queries_return_rows": true,
+        "mission_query_nonzero": true,
+        "no_orphan_observations": true,
+        "q1_expected_index_used": true,
+        "q2_expected_index_used": true,
+        "q3_observation_index_used": true
+      },
+      "all_correctness_pass": true
+    },
+    {
+      "n_frames": 5000,
+      "n_observations": 9965,
+      "generation_time_ms": 51.25,
+      "insertion_time_s": 0.0758,
+      "insertion_rate_frames_per_s": 65963.1,
+      "q1_mission_timestamp": {
+        "avg_ms": 3.0467,
+        "median_ms": 2.8401,
+        "min_ms": 2.6105,
+        "max_ms": 4.0446,
+        "n_returned": 1667,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_mission_timestamp (mission_id=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q2_zone_timestamp": {
+        "avg_ms": 2.0431,
+        "median_ms": 2.0382,
+        "min_ms": 1.9222,
+        "max_ms": 2.2505,
+        "n_returned": 1227,
+        "index_used": true,
+        "plan": [
+          "{'id': 4, 'parent': 0, 'notused': 49, 'detail': 'SEARCH frames USING INDEX idx_frames_zone_timestamp (zone=? AND timestamp>? AND timestamp<?)'}"
+        ]
+      },
+      "q3_object_type_mission": {
+        "avg_ms": 20.743,
+        "median_ms": 5.0191,
+        "min_ms": 4.099,
+        "max_ms": 82.3019,
+        "n_returned": 821,
+        "index_used": true,
+        "plan": [
+          "{'id': 6, 'parent': 0, 'notused': 62, 'detail': 'SEARCH o USING INDEX idx_observations_object_track (object_type=?)'}",
+          "{'id': 13, 'parent': 0, 'notused': 46, 'detail': 'SEARCH f USING INDEX sqlite_autoindex_frames_1 (frame_id=?)'}"
+        ]
+      },
+      "correctness": {
+        "frame_count_correct": true,
+        "observation_count_correct": true,
+        "frame_ids_unique": true,
+        "all_zone_queries_return_rows": true,
+        "mission_query_nonzero": true,
+        "no_orphan_observations": true,
+        "q1_expected_index_used": true,
+        "q2_expected_index_used": true,
+        "q3_observation_index_used": true
+      },
+      "all_correctness_pass": true
+    }
+  ]
+}
